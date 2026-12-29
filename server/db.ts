@@ -1,0 +1,63 @@
+import { mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+
+/**
+ * Schema migrations, applied in order. To change the schema, APPEND a new entry;
+ * never edit an existing one, so that existing databases upgrade safely.
+ */
+const migrations = [
+  `
+  CREATE TABLE areas (
+    id    INTEGER PRIMARY KEY,
+    name  TEXT NOT NULL UNIQUE,
+    color TEXT NOT NULL
+  );
+
+  CREATE TABLE tasks (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    title        TEXT    NOT NULL DEFAULT '',
+    description  TEXT    NOT NULL DEFAULT '',
+    area_id      INTEGER REFERENCES areas(id) ON DELETE SET NULL,
+    status       TEXT    NOT NULL DEFAULT 'todo'   CHECK (status IN ('todo','doing','done')),
+    priority     TEXT    NOT NULL DEFAULT 'medium' CHECK (priority IN ('low','medium','high')),
+    due_date     TEXT,
+    x            REAL    NOT NULL DEFAULT 0,
+    y            REAL    NOT NULL DEFAULT 0,
+    width        REAL    NOT NULL DEFAULT 240,
+    height       REAL    NOT NULL DEFAULT 140,
+    created_at   TEXT    NOT NULL,
+    updated_at   TEXT    NOT NULL,
+    completed_at TEXT
+  );
+
+  CREATE TABLE links (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    target_id     INTEGER NOT NULL REFERENCES tasks(id) ON DELETE CASCADE,
+    source_handle TEXT,
+    target_handle TEXT,
+    UNIQUE (source_id, target_id),
+    CHECK (source_id <> target_id)
+  );
+
+  INSERT INTO areas (name, color) VALUES
+    ('Computer Engineering', '#4f8cff'),
+    ('Hacking',              '#3ecf8e'),
+    ('Programming',          '#a78bfa'),
+    ('Psychology',           '#f472b6'),
+    ('Workouts',             '#fb923c');
+  `,
+];
+
+export function openDatabase(path: string): DatabaseSync {
+  if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
+  const db = new DatabaseSync(path);
+  db.exec('PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;');
+
+  const { user_version } = db.prepare('PRAGMA user_version').get() as { user_version: number };
+  for (let v = user_version; v < migrations.length; v++) {
+    db.exec(`BEGIN; ${migrations[v]}; PRAGMA user_version = ${v + 1}; COMMIT;`);
+  }
+  return db;
+}
