@@ -5,7 +5,7 @@ services:
     container_name: mindmap-planner
     ports:
       # Reachable only from this computer. The app has no login, so think before changing this.
-      - "127.0.0.1:8080:3000"
+      - "127.0.0.1:9000:3000"
     volumes:
       - planner-data:/data
     restart: unless-stopped

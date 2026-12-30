@@ -2,6 +2,8 @@
 
 A self-hosted planner where tasks are boxes on an infinite canvas that you can link together.
 
+> **Note:** this repository is for personal use.
+
 ## Run with Docker
 
 Requires Docker Engine with the Compose plugin.
@@ -10,7 +12,7 @@ Requires Docker Engine with the Compose plugin.
 docker compose up -d --build
 ```
 
-Open <http://localhost:8080>.
+Open <http://localhost:9000>.
 
 ```bash
 docker compose logs -f     # view logs
