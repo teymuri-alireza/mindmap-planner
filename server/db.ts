@@ -40,13 +40,6 @@ const migrations = [
     UNIQUE (source_id, target_id),
     CHECK (source_id <> target_id)
   );
-
-  INSERT INTO areas (name, color) VALUES
-    ('Computer Engineering', '#4f8cff'),
-    ('Hacking',              '#3ecf8e'),
-    ('Programming',          '#a78bfa'),
-    ('Psychology',           '#f472b6'),
-    ('Workouts',             '#fb923c');
   `,
 ];
 

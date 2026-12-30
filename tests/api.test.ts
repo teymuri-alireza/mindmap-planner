@@ -12,9 +12,10 @@ test('tasks and links: create, update, validate, delete', async (t) => {
   };
 
   const board = (await send('GET', '/api/board')).body;
-  assert.equal(board.areas.length, 5);
+  assert.equal(board.areas.length, 0);
+  const area = (await send('POST', '/api/areas', { name: 'Hacking', color: '#3ecf8e' })).body;
 
-  const a = (await send('POST', '/api/tasks', { title: 'Learn TCP/IP', area_id: 2 })).body;
+  const a = (await send('POST', '/api/tasks', { title: 'Learn TCP/IP', area_id: area.id })).body;
   const b = (await send('POST', '/api/tasks', { title: 'Write a port scanner' })).body;
   assert.ok(a.created_at);
   assert.equal(b.area_id, null);
@@ -35,7 +36,7 @@ test('tasks and links: create, update, validate, delete', async (t) => {
   assert.equal((await send('POST', '/api/links', link)).status, 409);
   assert.equal((await send('POST', '/api/links', { source_id: a.id, target_id: a.id })).status, 409);
 
-  assert.equal((await send('DELETE', '/api/areas/2')).status, 204);
+  assert.equal((await send('DELETE', `/api/areas/${area.id}`)).status, 204);
   assert.equal((await send('GET', '/api/board')).body.tasks[0].area_id, null);
 
   assert.equal((await send('DELETE', `/api/tasks/${a.id}`)).status, 204);
