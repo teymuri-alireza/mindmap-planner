@@ -3,6 +3,11 @@ import type { Node } from '@xyflow/react';
 export type Status = 'todo' | 'doing' | 'done';
 export type Priority = 'low' | 'medium' | 'high';
 
+export interface Canvas {
+  id: number;
+  name: string;
+}
+
 export interface Area {
   id: number;
   name: string;
@@ -11,6 +16,7 @@ export interface Area {
 
 export interface Task {
   id: number;
+  canvas_id: number;
   title: string;
   description: string;
   area_id: number | null;
@@ -34,7 +40,8 @@ export interface Link {
   target_handle: string | null;
 }
 
-export interface Board {
+export interface Snapshot {
+  canvases: Canvas[];
   areas: Area[];
   tasks: Task[];
   links: Link[];

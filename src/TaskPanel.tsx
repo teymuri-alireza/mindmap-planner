@@ -1,15 +1,17 @@
 import { PRIORITY_LABEL, STATUS_LABEL } from './types.ts';
-import type { Area, Priority, Status, Task } from './types.ts';
+import type { Area, Canvas, Priority, Status, Task } from './types.ts';
 
 interface Props {
   task: Task;
   areas: Area[];
+  canvases: Canvas[];
+  onMove: (canvasId: number) => void;
   onChange: (patch: Partial<Task>) => void;
   onDelete: () => void;
   onClose: () => void;
 }
 
-export function TaskPanel({ task, areas, onChange, onDelete, onClose }: Props) {
+export function TaskPanel({ task, areas, canvases, onMove, onChange, onDelete, onClose }: Props) {
   return (
     <aside className="panel">
       <header>
@@ -34,6 +36,14 @@ export function TaskPanel({ task, areas, onChange, onDelete, onClose }: Props) {
           maxLength={20000}
           onChange={(e) => onChange({ description: e.target.value })}
         />
+      </label>
+      <label>
+        Canvas
+        <select value={task.canvas_id} onChange={(e) => onMove(Number(e.target.value))}>
+          {canvases.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
       </label>
       <label>
         Area

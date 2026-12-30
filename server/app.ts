@@ -26,9 +26,17 @@ const areaProperties = {
   color,
 };
 
+const canvasSchema = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['name'],
+  properties: { name: { type: 'string', minLength: 1, maxLength: 60 } },
+};
+
 const handle = { anyOf: [{ type: 'null' }, { type: 'string', enum: ['top', 'right', 'bottom', 'left'] }] };
 
 type Row = Record<string, string | number | null>;
+type Table = 'canvases' | 'tasks' | 'areas' | 'links';
 
 export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: string }) {
   // coerceTypes is off so that, for example, null is never silently turned into 0 or "".
@@ -53,13 +61,13 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
     return reply.code(status).send({ error: status >= 500 ? 'Internal server error' : error.message });
   });
 
-  const one = (table: 'tasks' | 'areas' | 'links', rowId: number) =>
+  const one = (table: Table, rowId: number) =>
     db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(rowId) as Row | undefined;
 
   const notFound = { error: 'Not found' };
 
   // Column names come only from the schemas above (unknown keys are stripped by validation).
-  function insert(table: 'tasks' | 'areas' | 'links', values: Row) {
+  function insert(table: Table, values: Row) {
     const keys = Object.keys(values);
     const result = db
       .prepare(`INSERT INTO ${table} (${keys.join(',')}) VALUES (${keys.map(() => '?').join(',')})`)
@@ -67,7 +75,7 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
     return one(table, Number(result.lastInsertRowid));
   }
 
-  function update(table: 'tasks' | 'areas', rowId: number, values: Row) {
+  function update(table: 'tasks' | 'areas' | 'canvases', rowId: number, values: Row) {
     const keys = Object.keys(values);
     if (keys.length) {
       db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(',')} WHERE id = ?`)
@@ -76,24 +84,70 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
     return one(table, rowId);
   }
 
+  function transaction<T>(work: () => T): T {
+    db.exec('BEGIN');
+    try {
+      const result = work();
+      db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      db.exec('ROLLBACK');
+      throw error;
+    }
+  }
+
   const snapshot = () => ({
+    canvases: db.prepare('SELECT * FROM canvases ORDER BY id').all(),
     areas: db.prepare('SELECT * FROM areas ORDER BY id').all(),
     tasks: db.prepare('SELECT * FROM tasks ORDER BY id').all(),
     links: db.prepare('SELECT * FROM links ORDER BY id').all(),
   });
 
   app.get('/api/health', async () => ({ ok: true }));
-  app.get('/api/board', async () => snapshot());
+  app.get('/api/snapshot', async () => snapshot());
   app.get('/api/export', async (_request, reply) => {
     const day = new Date().toISOString().slice(0, 10);
     reply.header('Content-Disposition', `attachment; filename="planner-${day}.json"`);
-    return { version: 1, exported_at: new Date().toISOString(), ...snapshot() };
+    return { version: 2, exported_at: new Date().toISOString(), ...snapshot() };
+  });
+
+  // Canvases
+  app.post<{ Body: Row }>('/api/canvases', { schema: { body: canvasSchema } }, async (request, reply) => {
+    reply.code(201);
+    return insert('canvases', request.body);
+  });
+
+  app.patch<{ Params: { id: number }; Body: Row }>(
+    '/api/canvases/:id',
+    { schema: { params: idParams, body: canvasSchema } },
+    async (request, reply) => {
+      if (!one('canvases', request.params.id)) return reply.code(404).send(notFound);
+      return update('canvases', request.params.id, request.body);
+    },
+  );
+
+  // Deleting a canvas also deletes its tasks (and their links).
+  app.delete<{ Params: { id: number } }>('/api/canvases/:id', { schema: { params: idParams } }, async (request, reply) => {
+    if (!one('canvases', request.params.id)) return reply.code(404).send(notFound);
+    const { total } = db.prepare('SELECT COUNT(*) AS total FROM canvases').get() as { total: number };
+    if (total === 1) return reply.code(409).send({ error: 'The last canvas cannot be deleted.' });
+    db.prepare('DELETE FROM canvases WHERE id = ?').run(request.params.id);
+    return reply.code(204).send();
   });
 
   // Tasks
   app.post<{ Body: Row }>(
     '/api/tasks',
-    { schema: { body: { type: 'object', additionalProperties: false, properties: taskProperties } } },
+    {
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['canvas_id'],
+          properties: { ...taskProperties, canvas_id: id },
+        },
+      },
+    },
     async (request, reply) => {
       const now = new Date().toISOString();
       const completed_at = request.body.status === 'done' ? now : null;
@@ -114,6 +168,52 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
         values.completed_at = request.body.status === 'done' ? now : null;
       }
       return update('tasks', request.params.id, values);
+    },
+  );
+
+  // Moves tasks together. Links among them are kept; links to tasks left behind are removed.
+  app.post<{ Body: { ids: number[]; canvas_id: number } }>(
+    '/api/tasks/move',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['ids', 'canvas_id'],
+          properties: { ids: { type: 'array', items: id, minItems: 1, maxItems: 1000, uniqueItems: true }, canvas_id: id },
+        },
+      },
+    },
+    async (request, reply) => {
+      const { ids, canvas_id } = request.body;
+      const moving = ids.map((taskId) => one('tasks', taskId));
+      if (!one('canvases', canvas_id) || moving.some((task) => !task)) return reply.code(404).send(notFound);
+
+      return transaction(() => {
+        const present = db.prepare('SELECT * FROM tasks WHERE canvas_id = ?').all(canvas_id) as Row[];
+        const incoming = (moving as Row[]).filter((task) => task.canvas_id !== canvas_id);
+        // If a moved box would cover an existing one, place the whole group below the existing boxes.
+        const overlaps = incoming.some((a) =>
+          present.some(
+            (b) =>
+              Number(a.x) < Number(b.x) + Number(b.width) && Number(b.x) < Number(a.x) + Number(a.width) &&
+              Number(a.y) < Number(b.y) + Number(b.height) && Number(b.y) < Number(a.y) + Number(a.height),
+          ),
+        );
+        const shift = overlaps
+          ? Math.max(...present.map((t) => Number(t.y) + Number(t.height))) + 40 -
+            Math.min(...incoming.map((t) => Number(t.y)))
+          : 0;
+
+        const now = new Date().toISOString();
+        for (const task of incoming) {
+          update('tasks', Number(task.id), { canvas_id, y: Number(task.y) + shift, updated_at: now });
+        }
+        db.exec(`DELETE FROM links WHERE
+          (SELECT canvas_id FROM tasks WHERE id = links.source_id) <>
+          (SELECT canvas_id FROM tasks WHERE id = links.target_id)`);
+        return snapshot();
+      });
     },
   );
 
@@ -150,6 +250,11 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
       },
     },
     async (request, reply) => {
+      const source = one('tasks', Number(request.body.source_id));
+      const target = one('tasks', Number(request.body.target_id));
+      if (source && target && source.canvas_id !== target.canvas_id) {
+        return reply.code(409).send({ error: 'Only tasks on the same canvas can be linked.' });
+      }
       reply.code(201);
       return insert('links', request.body);
     },

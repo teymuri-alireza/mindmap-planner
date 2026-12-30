@@ -1,4 +1,4 @@
-import type { Area, Board, Link, Task } from './types.ts';
+import type { Area, Canvas, Link, Snapshot, Task } from './types.ts';
 
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, {
@@ -24,7 +24,11 @@ export class ApiError extends Error {
 }
 
 export const api = {
-  board: () => request<Board>('GET', '/api/board'),
+  snapshot: () => request<Snapshot>('GET', '/api/snapshot'),
+  createCanvas: (name: string) => request<Canvas>('POST', '/api/canvases', { name }),
+  renameCanvas: (id: number, name: string) => request<Canvas>('PATCH', `/api/canvases/${id}`, { name }),
+  deleteCanvas: (id: number) => request<void>('DELETE', `/api/canvases/${id}`),
+  moveTasks: (ids: number[], canvas_id: number) => request<Snapshot>('POST', '/api/tasks/move', { ids, canvas_id }),
   createTask: (task: Partial<Task>) => request<Task>('POST', '/api/tasks', task),
   updateTask: (id: number, patch: Partial<Task>) => request<Task>('PATCH', `/api/tasks/${id}`, patch),
   deleteTask: (id: number) => request<void>('DELETE', `/api/tasks/${id}`),

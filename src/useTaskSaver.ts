@@ -12,13 +12,10 @@ export type SaveState = 'saved' | 'saving' | 'error';
 export function useTaskSaver() {
   const pending = useRef(new Map<number, Partial<Task>>());
   const timer = useRef<number | undefined>(undefined);
-  const running = useRef(false);
+  const running = useRef<Promise<void> | null>(null);
   const [state, setState] = useState<SaveState>('saved');
 
-  const flush = useCallback(async () => {
-    window.clearTimeout(timer.current);
-    if (running.current) return;
-    running.current = true;
+  const drain = useCallback(async (retry: () => void) => {
     while (pending.current.size) {
       const [id, patch] = pending.current.entries().next().value!;
       pending.current.delete(id);
@@ -30,14 +27,22 @@ export function useTaskSaver() {
         const rejected = error instanceof ApiError && error.status < 500;
         if (!rejected) pending.current.set(id, { ...patch, ...pending.current.get(id) });
         setState('error');
-        running.current = false;
-        if (pending.current.size) timer.current = window.setTimeout(flush, 3000);
+        if (pending.current.size) timer.current = window.setTimeout(retry, 3000);
         return;
       }
     }
-    running.current = false;
     setState('saved');
   }, []);
+
+  /** Writes everything queued. Resolves to false if something is still unsaved. */
+  const flush = useCallback(async (): Promise<boolean> => {
+    window.clearTimeout(timer.current);
+    running.current ??= drain(() => void flush()).finally(() => {
+      running.current = null;
+    });
+    await running.current;
+    return pending.current.size === 0;
+  }, [drain]);
 
   const save = useCallback(
     (id: number, patch: Partial<Task>) => {
@@ -67,5 +72,5 @@ export function useTaskSaver() {
     };
   }, [flush]);
 
-  return { save, discard, state };
+  return { save, discard, flush, state };
 }

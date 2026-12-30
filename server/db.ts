@@ -41,6 +41,18 @@ const migrations = [
     CHECK (source_id <> target_id)
   );
   `,
+  // 2: multiple canvases. Existing tasks are placed on a canvas called "Main".
+  `
+  CREATE TABLE canvases (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE
+  );
+  INSERT INTO canvases (id, name) VALUES (1, 'Main');
+
+  ALTER TABLE tasks ADD COLUMN canvas_id INTEGER REFERENCES canvases(id) ON DELETE CASCADE;
+  UPDATE tasks SET canvas_id = 1;
+  CREATE INDEX tasks_canvas ON tasks(canvas_id);
+  `,
 ];
 
 export function openDatabase(path: string): DatabaseSync {

@@ -1,6 +1,6 @@
 # Mindmap Planner
 
-A self-hosted planner where tasks are boxes on an infinite canvas that you can link together.
+A self-hosted planner where tasks are boxes on infinite canvases that you can link together.
 
 > **Note:** this repository is for personal use.
 
@@ -24,6 +24,10 @@ docker compose down -v     # stop and PERMANENTLY DELETE all data
 
 | Action | How |
 |---|---|
+| Add a canvas | **+ New canvas** above the board |
+| Rename or delete a canvas | **✎** or **✕** on the open tab (deleting removes its tasks) |
+| Move one task | Open it and change **Canvas** |
+| Move several tasks | Select them, then **Move to…** (links among them are kept) |
 | Add a task | Double-click the canvas, or **+ New task** |
 | Edit a task | Click its box |
 | Link tasks | Drag from a dot on one box to a dot on another (the arrow points to the second) |
@@ -34,7 +38,7 @@ docker compose down -v     # stop and PERMANENTLY DELETE all data
 
 ## Backup
 
-**Export backup** downloads all tasks, areas and links as JSON. Importing that file is not
+**Export backup** downloads all canvases, tasks, areas and links as JSON. Importing that file is not
 implemented yet. For a backup you can restore today, copy the whole database folder:
 
 ```bash
@@ -51,6 +55,14 @@ docker compose create
 docker compose cp ./backup/. planner:/data
 docker compose run --rm --user root planner chown -R node:node /data
 docker compose up -d
+```
+
+## Updating
+
+Back up first (see above), then rebuild. The database is upgraded automatically on start.
+
+```bash
+docker compose up -d --build
 ```
 
 ## Security
@@ -80,7 +92,7 @@ tests/    API tests
 ## Roadmap (suggested)
 
 1. Import a backup, and automatic backups
-2. Multiple boards (one per big topic)
+2. Search across all canvases
 3. Subtasks / checklists and labels on links
 4. Recurring tasks (useful for workouts) and a "due today" view
 5. Undo / redo
