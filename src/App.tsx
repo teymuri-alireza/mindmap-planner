@@ -14,6 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent } from 'react';
 import { api } from './api.ts';
 import { CanvasTabs } from './CanvasTabs.tsx';
+import { SettingsDialog } from './SettingsDialog.tsx';
 import { Sidebar } from './Sidebar.tsx';
 import { TaskNode } from './TaskNode.tsx';
 import { TaskPanel } from './TaskPanel.tsx';
@@ -57,6 +58,7 @@ export function App() {
   const [areas, setAreas] = useState<Area[]>([]);
   const [canvases, setCanvases] = useState<Canvas[]>([]);
   const [canvasId, setCanvasId] = useState<number | null>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const viewports = useRef(new Map<number, Viewport>());
   const [focusedArea, setFocusedArea] = useState<number | null>(null);
   const [search, setSearch] = useState('');
@@ -341,6 +343,39 @@ export function App() {
     }
   };
 
+  // Both directions save pending edits first, so the data is complete.
+  const saveAll = async () => {
+    if (!(await flush())) throw new Error('Some changes are not saved yet. Try again in a moment.');
+  };
+
+  const exportData = async () => {
+    await saveAll();
+    const link = document.createElement('a');
+    link.href = '/api/export';
+    link.download = '';
+    link.click();
+  };
+
+  const importData = async (file: File) => {
+    if (file.size > 20 * 1024 * 1024) throw new Error('The file is larger than 20 MB.');
+    let backup: { tasks?: unknown };
+    try {
+      backup = JSON.parse(await file.text());
+    } catch {
+      throw new Error('This file is not valid JSON.');
+    }
+    if (!Array.isArray(backup?.tasks)) throw new Error('This file is not a planner export.');
+    const count = backup.tasks.length;
+    if (!window.confirm(`Add ${count} task${count === 1 ? '' : 's'} from "${file.name}"?`)) return null;
+
+    await saveAll();
+    const result = await api.importBackup(backup);
+    applySnapshot(result.snapshot);
+    viewports.current.clear();
+    requestAnimationFrame(() => void fitView({ maxZoom: 1, padding: 0.2 }));
+    return `Tasks imported: ${result.imported}. Renamed: ${result.renamed}. Canvases created: ${result.canvasesCreated}.`;
+  };
+
   return (
     <div className="app">
       <header className="topbar">
@@ -350,8 +385,19 @@ export function App() {
         <span className={`save-state ${saveState}`}>
           {{ saved: 'All changes saved', saving: 'Saving…', error: 'Save failed' }[saveState]}
         </span>
-        <a href="/api/export" download>Export backup</a>
+        <button
+          disabled={!loaded}
+          onClick={() => {
+            clearSelection();
+            setSettingsOpen(true);
+          }}
+        >
+          ⚙ Settings
+        </button>
       </header>
+      {settingsOpen && (
+        <SettingsDialog onExport={exportData} onImport={importData} onClose={() => setSettingsOpen(false)} />
+      )}
       {error && (
         <div className="error" role="alert">
           {error} <button onClick={() => setError('')}>Dismiss</button>

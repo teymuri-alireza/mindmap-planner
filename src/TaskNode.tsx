@@ -17,7 +17,7 @@ export const TaskNode = memo(function TaskNode({ data, selected }: NodeProps<Tas
       className={`task ${task.status} ${selected ? 'selected' : ''}`}
       style={{ borderTopColor: area?.color ?? '#6b7280' }}
     >
-      <NodeResizer isVisible={selected} minWidth={180} minHeight={100} />
+      <NodeResizer isVisible={selected} minWidth={180} minHeight={100} maxWidth={2000} maxHeight={2000} />
       {sides.map((side) => (
         <Handle key={side} id={side} type="source" position={side} />
       ))}

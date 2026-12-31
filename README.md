@@ -38,8 +38,14 @@ docker compose down -v     # stop and PERMANENTLY DELETE all data
 
 ## Backup
 
-**Export backup** downloads all canvases, tasks, areas and links as JSON. Importing that file is not
-implemented yet. For a backup you can restore today, copy the whole database folder:
+Open **⚙ Settings → Data**.
+
+- **Export data** saves all canvases, tasks, areas and links to a JSON file.
+- **Import from file** adds the tasks from such a file to their canvases. Canvases and areas are matched
+  by name and created if missing. A title that already exists is numbered (`title-2`). Existing tasks are
+  not changed, so importing the same file twice creates copies.
+
+Because importing merges, it does not restore an exact earlier state. For that, copy the database folder:
 
 ```bash
 docker compose stop
@@ -91,7 +97,7 @@ tests/    API tests
 
 ## Roadmap (suggested)
 
-1. Import a backup, and automatic backups
+1. Automatic backups
 2. Search across all canvases
 3. Subtasks / checklists and labels on links
 4. Recurring tasks (useful for workouts) and a "due today" view

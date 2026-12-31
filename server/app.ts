@@ -3,6 +3,10 @@ import fastifyStatic from '@fastify/static';
 import Fastify from 'fastify';
 import type { FastifyError } from 'fastify';
 import { openDatabase } from './db.ts';
+import { importBackup } from './import.ts';
+import type { Backup } from './import.ts';
+import { placementShift } from './placement.ts';
+import type { Box } from './placement.ts';
 
 const color = { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' };
 const id = { type: 'integer', minimum: 1 };
@@ -37,6 +41,36 @@ const handle = { anyOf: [{ type: 'null' }, { type: 'string', enum: ['top', 'righ
 
 type Row = Record<string, string | number | null>;
 type Table = 'canvases' | 'tasks' | 'areas' | 'links';
+
+const timestamp = { type: 'string', format: 'date-time' };
+
+const list = (properties: Record<string, object>) => ({
+  type: 'array',
+  maxItems: 10000,
+  items: { type: 'object', additionalProperties: false, required: Object.keys(properties), properties },
+});
+
+// An exported file. canvases and canvas_id are absent from version 1 files.
+const tasksList = list({
+  id,
+  ...taskProperties,
+  created_at: timestamp,
+  updated_at: timestamp,
+  completed_at: { anyOf: [{ type: 'null' }, timestamp] },
+});
+const backupSchema = {
+  type: 'object',
+  required: ['version', 'areas', 'tasks', 'links'],
+  properties: {
+    version: { type: 'integer', enum: [1, 2] },
+    canvases: list({ id, ...canvasSchema.properties }),
+    areas: list({ id, ...areaProperties }),
+    tasks: { ...tasksList, items: { ...tasksList.items, properties: { ...tasksList.items.properties, canvas_id: id } } },
+    links: list({ source_id: id, target_id: id, source_handle: handle, target_handle: handle }),
+  },
+  if: { properties: { version: { const: 2 } } },
+  then: { required: ['canvases'], properties: { tasks: { type: 'array', items: { type: 'object', required: ['canvas_id'] } } } },
+};
 
 export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: string }) {
   // coerceTypes is off so that, for example, null is never silently turned into 0 or "".
@@ -110,6 +144,12 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
     reply.header('Content-Disposition', `attachment; filename="planner-${day}.json"`);
     return { version: 2, exported_at: new Date().toISOString(), ...snapshot() };
   });
+
+  app.post<{ Body: Backup }>(
+    '/api/import',
+    { bodyLimit: 20 * 1024 * 1024, schema: { body: backupSchema } },
+    async (request) => transaction(() => ({ ...importBackup(db, request.body), snapshot: snapshot() })),
+  );
 
   // Canvases
   app.post<{ Body: Row }>('/api/canvases', { schema: { body: canvasSchema } }, async (request, reply) => {
@@ -192,18 +232,7 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
       return transaction(() => {
         const present = db.prepare('SELECT * FROM tasks WHERE canvas_id = ?').all(canvas_id) as Row[];
         const incoming = (moving as Row[]).filter((task) => task.canvas_id !== canvas_id);
-        // If a moved box would cover an existing one, place the whole group below the existing boxes.
-        const overlaps = incoming.some((a) =>
-          present.some(
-            (b) =>
-              Number(a.x) < Number(b.x) + Number(b.width) && Number(b.x) < Number(a.x) + Number(a.width) &&
-              Number(a.y) < Number(b.y) + Number(b.height) && Number(b.y) < Number(a.y) + Number(a.height),
-          ),
-        );
-        const shift = overlaps
-          ? Math.max(...present.map((t) => Number(t.y) + Number(t.height))) + 40 -
-            Math.min(...incoming.map((t) => Number(t.y)))
-          : 0;
+        const shift = placementShift(incoming as unknown as Box[], present as unknown as Box[]);
 
         const now = new Date().toISOString();
         for (const task of incoming) {

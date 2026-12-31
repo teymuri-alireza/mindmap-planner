@@ -26,7 +26,22 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 button.danger { color: var(--danger); }
 input[type='color'] { width: 22px; height: 22px; padding: 0; flex: none; cursor: pointer; }
 input[type='checkbox'] { accent-color: var(--accent); }
-a { color: var(--accent); }
+button:disabled { opacity: 0.5; cursor: default; }
+
+.settings { width: min(600px, calc(100% - 32px)); height: min(440px, calc(100% - 32px)); padding: 0; color: var(--text);
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.settings[open] { display: flex; flex-direction: column; }
+.settings::backdrop { background: rgba(0, 0, 0, 0.6); }
+.settings header { display: flex; justify-content: space-between; align-items: center; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+.settings-body { flex: 1; min-height: 0; display: flex; }
+.settings nav { width: 140px; padding: 10px; border-right: 1px solid var(--border); display: flex; flex-direction: column; gap: 4px; }
+.settings nav button { text-align: left; border-color: transparent; }
+.settings nav button.active { background: var(--bg); border-color: var(--accent); }
+.settings section { flex: 1; padding: 4px 18px; overflow-y: auto; }
+.settings h3 { font-size: 1rem; margin: 14px 0 4px; }
+.settings p { color: var(--muted); margin: 0 0 8px; line-height: 1.5; }
+.settings p.result { color: var(--text); margin-top: 14px; }
+.settings p.failed { color: var(--danger); margin-top: 14px; }
 
 .app { display: flex; flex-direction: column; }
 .topbar {

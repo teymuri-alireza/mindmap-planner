@@ -105,3 +105,54 @@ test('upgrading a version 1 database keeps its data', async (t) => {
   assert.equal(board.areas.length, 1);
   assert.deepEqual(board.tasks, [{ id: 1, title: 'Keep me', canvas_id: 1 }]);
 });
+
+test('import: round trip, new canvases, numbered titles, all or nothing', async (t) => {
+  const source = buildApp({ dbPath: ':memory:' });
+  const target = buildApp({ dbPath: ':memory:' });
+  t.after(() => Promise.all([source.close(), target.close()]));
+  const post = async (app: typeof source, url: string, payload: object) => {
+    const res = await app.inject({ method: 'POST', url, payload });
+    return { status: res.statusCode, body: res.json() };
+  };
+
+  const area = (await post(source, '/api/areas', { name: 'Hacking', color: '#3ecf8e' })).body;
+  const gym = (await post(source, '/api/canvases', { name: 'Gym' })).body;
+  const a = (await post(source, '/api/tasks', { canvas_id: gym.id, title: 'Squats', area_id: area.id, status: 'done' })).body;
+  const b = (await post(source, '/api/tasks', { canvas_id: gym.id, title: 'Squats', x: 400 })).body;
+  await post(source, '/api/links', { source_id: a.id, target_id: b.id });
+  const backup = (await source.inject('/api/export')).json();
+
+  const first = (await post(target, '/api/import', backup)).body;
+  assert.deepEqual([first.imported, first.renamed, first.canvasesCreated], [2, 1, 1]);
+  const [one, two] = first.snapshot.tasks;
+  assert.deepEqual([one.title, two.title], ['Squats', 'Squats-2']);
+  assert.equal(one.created_at, a.created_at);
+  assert.equal(one.completed_at, a.completed_at);
+  assert.equal(first.snapshot.areas[0].name, 'Hacking');
+  assert.equal(one.area_id, first.snapshot.areas[0].id);
+
+  const second = (await post(target, '/api/import', backup)).body;
+  assert.deepEqual([second.renamed, second.canvasesCreated], [2, 0]);
+  assert.deepEqual(second.snapshot.tasks.map((x: { title: string }) => x.title), ['Squats', 'Squats-2', 'Squats-3', 'Squats-4']);
+  assert.equal(second.snapshot.areas.length, 1);
+  assert.equal(second.snapshot.links.length, 2);
+  assert.ok(second.snapshot.tasks[2].y >= one.y + one.height, 'imported tasks must not cover existing ones');
+
+  // A bad reference rolls everything back, including canvases created on the way.
+  const broken = structuredClone(backup);
+  broken.canvases.push({ id: 50, name: 'Never' });
+  broken.tasks[1].canvas_id = 99;
+  assert.equal((await post(target, '/api/import', broken)).status, 400);
+  assert.equal((await post(target, '/api/import', { version: 2, tasks: 'no' })).status, 400);
+  assert.equal((await post(target, '/api/import', { ...backup, canvases: undefined })).status, 400);
+  const after = (await target.inject('/api/snapshot')).json();
+  assert.equal(after.tasks.length, 4);
+  assert.equal(after.canvases.length, 2);
+
+  // Version 1 files have no canvases; their tasks go to "Main".
+  const { canvases: _, ...old } = structuredClone(backup);
+  old.version = 1;
+  for (const task of old.tasks) delete task.canvas_id;
+  const legacy = (await post(target, '/api/import', old)).body;
+  assert.equal(legacy.snapshot.tasks.at(-1).canvas_id, 1);
+});

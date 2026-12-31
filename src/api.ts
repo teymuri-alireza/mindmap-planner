@@ -1,5 +1,12 @@
 import type { Area, Canvas, Link, Snapshot, Task } from './types.ts';
 
+export interface ImportResult {
+  imported: number;
+  renamed: number;
+  canvasesCreated: number;
+  snapshot: Snapshot;
+}
+
 async function request<T>(method: string, url: string, body?: unknown): Promise<T> {
   const response = await fetch(url, {
     method,
@@ -24,6 +31,7 @@ export class ApiError extends Error {
 }
 
 export const api = {
+  importBackup: (backup: unknown) => request<ImportResult>('POST', '/api/import', backup),
   snapshot: () => request<Snapshot>('GET', '/api/snapshot'),
   createCanvas: (name: string) => request<Canvas>('POST', '/api/canvases', { name }),
   renameCanvas: (id: number, name: string) => request<Canvas>('PATCH', `/api/canvases/${id}`, { name }),
