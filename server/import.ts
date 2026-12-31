@@ -17,7 +17,10 @@ interface ImportTask extends Box {
 }
 
 export interface Backup {
-  version: 1 | 2;
+  version: 1 | 2 | 3;
+  // Absent from files made before the expenses page existed.
+  wallets?: { id: number; name: string }[];
+  transactions?: { wallet_id: number; amount_cents: number; date: string; note: string; created_at: string }[];
   canvases?: { id: number; name: string }[];
   areas: { id: number; name: string; color: string }[];
   tasks: ImportTask[];
@@ -40,6 +43,43 @@ function uniqueTitle(title: string, taken: Set<string>): string {
   }
   taken.add(candidate);
   return candidate;
+}
+
+/**
+ * Wallets are matched by name. A transaction that is already in its wallet is skipped,
+ * because adding money records twice would silently change the balance.
+ */
+function importWallets(db: DatabaseSync, backup: Backup) {
+  const walletIds = new Map<number, number>();
+  for (const wallet of backup.wallets ?? []) {
+    const row =
+      db.prepare('SELECT id FROM wallets WHERE name = ?').get(wallet.name) ??
+      db.prepare('INSERT INTO wallets (name) VALUES (?) RETURNING id').get(wallet.name);
+    walletIds.set(wallet.id, Number(row!.id));
+  }
+
+  const key = (walletId: number, t: { amount_cents: unknown; date: unknown; note: unknown; created_at: unknown }) =>
+    JSON.stringify([walletId, t.amount_cents, t.date, t.note, t.created_at]);
+  const existing = new Set(
+    db.prepare('SELECT * FROM transactions').all().map((t) => key(Number(t.wallet_id), t as never)),
+  );
+  const insert = db.prepare(
+    'INSERT INTO transactions (wallet_id, amount_cents, date, note, created_at) VALUES (?, ?, ?, ?, ?)',
+  );
+
+  let transactionsImported = 0;
+  let transactionsSkipped = 0;
+  for (const t of backup.transactions ?? []) {
+    const walletId = walletIds.get(t.wallet_id);
+    if (walletId === undefined) throw new ImportError('A transaction refers to a wallet that is not in the file.');
+    if (existing.has(key(walletId, t))) {
+      transactionsSkipped++;
+    } else {
+      insert.run(walletId, t.amount_cents, t.date, t.note, t.created_at);
+      transactionsImported++;
+    }
+  }
+  return { transactionsImported, transactionsSkipped };
 }
 
 /**
@@ -118,5 +158,5 @@ export function importBackup(db: DatabaseSync, backup: Backup) {
     insertLink.run(source.id, target.id, link.source_handle, link.target_handle);
   }
 
-  return { imported: backup.tasks.length, renamed, canvasesCreated };
+  return { imported: backup.tasks.length, renamed, canvasesCreated, ...importWallets(db, backup) };
 }

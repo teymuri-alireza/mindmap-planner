@@ -51,3 +51,25 @@ export type TaskNodeType = Node<{ task: Task; area?: Area; onToggleDone: (id: nu
 
 export const STATUS_LABEL: Record<Status, string> = { todo: 'To do', doing: 'In progress', done: 'Done' };
 export const PRIORITY_LABEL: Record<Priority, string> = { low: 'Low', medium: 'Medium', high: 'High' };
+
+export interface Wallet {
+  id: number;
+  name: string;
+  balance_cents: number;
+}
+
+export interface Transaction {
+  id: number;
+  wallet_id: number;
+  /** Positive for a deposit, negative for a withdrawal. */
+  amount_cents: number;
+  /** YYYY-MM-DD */
+  date: string;
+  note: string;
+  created_at: string;
+}
+
+export interface Expenses {
+  wallets: Wallet[];
+  transactions: Transaction[];
+}

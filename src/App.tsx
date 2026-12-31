@@ -358,7 +358,7 @@ export function App() {
 
   const importData = async (file: File) => {
     if (file.size > 20 * 1024 * 1024) throw new Error('The file is larger than 20 MB.');
-    let backup: { tasks?: unknown };
+    let backup: { tasks?: unknown; transactions?: unknown };
     try {
       backup = JSON.parse(await file.text());
     } catch {
@@ -366,14 +366,18 @@ export function App() {
     }
     if (!Array.isArray(backup?.tasks)) throw new Error('This file is not a planner export.');
     const count = backup.tasks.length;
-    if (!window.confirm(`Add ${count} task${count === 1 ? '' : 's'} from "${file.name}"?`)) return null;
+    const records = Array.isArray(backup.transactions) ? backup.transactions.length : 0;
+    if (!window.confirm(`Import from "${file.name}"? Tasks: ${count}. Money records: ${records}.`)) return null;
 
     await saveAll();
     const result = await api.importBackup(backup);
     applySnapshot(result.snapshot);
     viewports.current.clear();
     requestAnimationFrame(() => void fitView({ maxZoom: 1, padding: 0.2 }));
-    return `Tasks imported: ${result.imported}. Renamed: ${result.renamed}. Canvases created: ${result.canvasesCreated}.`;
+    return (
+      `Tasks imported: ${result.imported}. Renamed: ${result.renamed}. Canvases created: ${result.canvasesCreated}. ` +
+      `Money records imported: ${result.transactionsImported}. Already present: ${result.transactionsSkipped}.`
+    );
   };
 
   return (
@@ -394,6 +398,19 @@ export function App() {
         >
           ⚙ Settings
         </button>
+        <a
+          className="button"
+          href="/expenses"
+          onClick={async (event) => {
+            // Leave modified clicks (such as "open in a new tab") to the browser.
+            if (event.ctrlKey || event.metaKey || event.shiftKey) return;
+            event.preventDefault();
+            if (await flush()) window.location.assign('/expenses');
+            else report('Some changes are not saved yet. Try again in a moment.');
+          }}
+        >
+          Expenses
+        </a>
       </header>
       {settingsOpen && (
         <SettingsDialog onExport={exportData} onImport={importData} onClose={() => setSettingsOpen(false)} />

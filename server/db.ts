@@ -53,6 +53,23 @@ const migrations = [
   UPDATE tasks SET canvas_id = 1;
   CREATE INDEX tasks_canvas ON tasks(canvas_id);
   `,
+  // 3: wallets and their deposits and withdrawals.
+  `
+  CREATE TABLE wallets (
+    id   INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL UNIQUE
+  );
+
+  CREATE TABLE transactions (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    wallet_id    INTEGER NOT NULL REFERENCES wallets(id) ON DELETE CASCADE,
+    amount_cents INTEGER NOT NULL CHECK (amount_cents <> 0),
+    date         TEXT    NOT NULL,
+    note         TEXT    NOT NULL DEFAULT '',
+    created_at   TEXT    NOT NULL
+  );
+  CREATE INDEX transactions_wallet ON transactions(wallet_id);
+  `,
 ];
 
 export function openDatabase(path: string): DatabaseSync {

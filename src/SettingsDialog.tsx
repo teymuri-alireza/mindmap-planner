@@ -57,13 +57,13 @@ export function SettingsDialog({ onExport, onImport, onClose }: Props) {
         {category === 'data' && (
           <section>
             <h3>Export</h3>
-            <p>Save all canvases, tasks, areas and links to a JSON file.</p>
+            <p>Save all canvases, tasks, areas, links, wallets and money records to a JSON file.</p>
             <button disabled={busy} onClick={() => void run(onExport)}>Export data</button>
 
             <h3>Import</h3>
             <p>
               Add the tasks from a JSON file to their canvases. Missing canvases are created, and repeated titles
-              are numbered (title-2). Existing tasks are not changed.
+              are numbered (title-2). Existing tasks are not changed. Money records already present are skipped.
             </p>
             <button disabled={busy} onClick={() => fileInput.current?.click()}>Import from file…</button>
             <input ref={fileInput} type="file" accept=".json,application/json" onChange={chooseFile} hidden />

@@ -36,14 +36,26 @@ docker compose down -v     # stop and PERMANENTLY DELETE all data
 | Select several | Hold `Shift` and drag a rectangle |
 | Focus one area | Click it in the sidebar; other tasks are dimmed |
 
+## Expenses
+
+The **Expenses** button opens <http://localhost:9000/expenses>.
+
+- Add wallets with their own names. The total balance is the sum of all of them.
+- Choose a wallet, amount, date and optional note, then press **Deposit** or **Withdraw**.
+- Click a wallet to see only its history; click it again to see all.
+- To correct a mistake, delete the record and enter it again.
+
+Amounts have no currency symbol and up to two decimals. All wallets are assumed to use the same currency.
+
 ## Backup
 
 Open **⚙ Settings → Data**.
 
-- **Export data** saves all canvases, tasks, areas and links to a JSON file.
+- **Export data** saves all canvases, tasks, areas, links, wallets and money records to a JSON file.
 - **Import from file** adds the tasks from such a file to their canvases. Canvases and areas are matched
   by name and created if missing. A title that already exists is numbered (`title-2`). Existing tasks are
-  not changed, so importing the same file twice creates copies.
+  not changed, so importing the same file twice creates copies of tasks. Wallets are matched by name, and
+  money records that are already present are skipped.
 
 Because importing merges, it does not restore an exact earlier state. For that, copy the database folder:
 

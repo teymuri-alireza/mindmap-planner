@@ -112,3 +112,38 @@ dd { margin: 0; }
   .topbar { flex-wrap: wrap; }
   .panel { position: absolute; right: 0; bottom: 0; top: 0; width: min(330px, 100%); z-index: 10; }
 }
+
+a.button {
+  color: var(--text); text-decoration: none; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 9px;
+}
+a.button:hover { border-color: var(--accent); }
+
+.expenses { min-height: 100%; }
+.expenses main { display: flex; flex-direction: column; gap: 16px; max-width: 900px; margin: 0 auto; padding: 20px 16px; }
+.expenses h2 { margin-bottom: 8px; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px; }
+.total output { font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.wallets { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 10px; }
+.wallet { display: flex; align-items: center; padding: 6px; }
+.wallet.active { border-color: var(--accent); }
+.wallet-main { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 4px; border-color: transparent; overflow-wrap: anywhere; text-align: left; }
+.wallet-main strong { font-size: 1.3rem; font-variant-numeric: tabular-nums; }
+.new-wallet { display: flex; align-items: center; gap: 6px; }
+.new-wallet input { flex: 1; min-width: 0; }
+.entry { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; }
+.entry label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); }
+.entry label > * { color: var(--text); }
+.entry .grow { flex: 1; min-width: 200px; }
+.entry .actions { display: flex; gap: 8px; }
+.deposit, .positive { color: #4ade80; }
+.withdraw, .negative { color: var(--danger); }
+.muted { color: var(--muted); }
+.expenses section:has(table) { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border); }
+th { color: var(--muted); font-weight: normal; }
+td:first-child { white-space: nowrap; }
+td.note { overflow-wrap: anywhere; }
+.number { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }

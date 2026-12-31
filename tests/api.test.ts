@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { buildApp } from '../server/app.ts';
+import { formatAmount, parseAmount } from '../src/money.ts';
 
 test('tasks and links: create, update, validate, delete', async (t) => {
   const app = buildApp({ dbPath: ':memory:' });
@@ -150,9 +151,61 @@ test('import: round trip, new canvases, numbered titles, all or nothing', async 
   assert.equal(after.canvases.length, 2);
 
   // Version 1 files have no canvases; their tasks go to "Main".
-  const { canvases: _, ...old } = structuredClone(backup);
+  const { canvases: _, wallets: _w, transactions: _t, ...old } = structuredClone(backup);
   old.version = 1;
   for (const task of old.tasks) delete task.canvas_id;
   const legacy = (await post(target, '/api/import', old)).body;
   assert.equal(legacy.snapshot.tasks.at(-1).canvas_id, 1);
+});
+
+test('amounts are read exactly', () => {
+  assert.equal(parseAmount('12'), 1200);
+  assert.equal(parseAmount(' 0.5 '), 50);
+  assert.equal(parseAmount('19.99'), 1999);
+  assert.equal(parseAmount('1,250,000.05'), 125000005);
+  for (const bad of ['', '0', '-5', '12,50', '1.999', '1e3', 'abc']) assert.equal(parseAmount(bad), null, bad);
+  assert.equal(formatAmount(-125000005), '-1,250,000.05');
+});
+
+test('wallets: balances, validation, delete, backup', async (t) => {
+  const app = buildApp({ dbPath: ':memory:' });
+  const copy = buildApp({ dbPath: ':memory:' });
+  t.after(() => Promise.all([app.close(), copy.close()]));
+  const post = async (url: string, payload: object) => {
+    const res = await app.inject({ method: 'POST', url, payload });
+    return { status: res.statusCode, body: res.json() };
+  };
+  const expenses = async (from = app) => (await from.inject('/api/expenses')).json();
+  const balances = async (from = app) => (await expenses(from)).wallets.map((w: { balance_cents: number }) => w.balance_cents);
+
+  const cash = (await post('/api/wallets', { name: 'Cash' })).body;
+  const bank = (await post('/api/wallets', { name: 'Bank' })).body;
+  assert.equal((await post('/api/wallets', { name: 'Cash' })).status, 409);
+
+  const record = (wallet_id: number, amount_cents: number, date = '2026-12-30') =>
+    post('/api/transactions', { wallet_id, amount_cents, date });
+  await record(cash.id, 10);
+  await record(cash.id, 20);
+  await record(bank.id, 50000);
+  const spent = (await record(bank.id, -70000, '2026-01-15')).body;
+  assert.deepEqual(await balances(), [30, -20000]);
+  assert.equal((await expenses()).transactions.at(-1).date, '2026-01-15');
+
+  assert.equal((await record(cash.id, 0)).status, 400);
+  assert.equal((await record(cash.id, 1.5)).status, 400);
+  assert.equal((await record(cash.id, 100, '2026-02-30')).status, 400);
+  assert.equal((await record(99, 100)).status, 404);
+
+  // Importing the same file twice must not change balances.
+  const backup = (await app.inject('/api/export')).json();
+  for (const expected of [[4, 0], [0, 4]]) {
+    const res = (await copy.inject({ method: 'POST', url: '/api/import', payload: backup })).json();
+    assert.deepEqual([res.transactionsImported, res.transactionsSkipped], expected);
+    assert.deepEqual(await balances(copy), [30, -20000]);
+  }
+
+  await app.inject({ method: 'DELETE', url: `/api/transactions/${spent.id}` });
+  assert.deepEqual(await balances(), [30, 50000]);
+  await app.inject({ method: 'DELETE', url: `/api/wallets/${bank.id}` });
+  assert.equal((await expenses()).transactions.length, 2);
 });

@@ -1,9 +1,11 @@
-import type { Area, Canvas, Link, Snapshot, Task } from './types.ts';
+import type { Area, Canvas, Expenses, Link, Snapshot, Task, Transaction, Wallet } from './types.ts';
 
 export interface ImportResult {
   imported: number;
   renamed: number;
   canvasesCreated: number;
+  transactionsImported: number;
+  transactionsSkipped: number;
   snapshot: Snapshot;
 }
 
@@ -31,6 +33,12 @@ export class ApiError extends Error {
 }
 
 export const api = {
+  expenses: () => request<Expenses>('GET', '/api/expenses'),
+  createWallet: (name: string) => request<Wallet>('POST', '/api/wallets', { name }),
+  renameWallet: (id: number, name: string) => request<Wallet>('PATCH', `/api/wallets/${id}`, { name }),
+  deleteWallet: (id: number) => request<void>('DELETE', `/api/wallets/${id}`),
+  createTransaction: (t: Omit<Transaction, 'id' | 'created_at'>) => request<Transaction>('POST', '/api/transactions', t),
+  deleteTransaction: (id: number) => request<void>('DELETE', `/api/transactions/${id}`),
   importBackup: (backup: unknown) => request<ImportResult>('POST', '/api/import', backup),
   snapshot: () => request<Snapshot>('GET', '/api/snapshot'),
   createCanvas: (name: string) => request<Canvas>('POST', '/api/canvases', { name }),

@@ -7,6 +7,7 @@ import { importBackup } from './import.ts';
 import type { Backup } from './import.ts';
 import { placementShift } from './placement.ts';
 import type { Box } from './placement.ts';
+import { MAX_CENTS, walletData } from './wallets.ts';
 
 const color = { type: 'string', pattern: '^#[0-9a-fA-F]{6}$' };
 const id = { type: 'integer', minimum: 1 };
@@ -37,10 +38,19 @@ const canvasSchema = {
   properties: { name: { type: 'string', minLength: 1, maxLength: 60 } },
 };
 
+const date = { type: 'string', format: 'date' };
+const note = { type: 'string', maxLength: 200 };
+const amount = {
+  type: 'integer',
+  minimum: -MAX_CENTS,
+  maximum: MAX_CENTS,
+  not: { const: 0 },
+};
+
 const handle = { anyOf: [{ type: 'null' }, { type: 'string', enum: ['top', 'right', 'bottom', 'left'] }] };
 
 type Row = Record<string, string | number | null>;
-type Table = 'canvases' | 'tasks' | 'areas' | 'links';
+type Table = 'canvases' | 'tasks' | 'areas' | 'links' | 'wallets' | 'transactions';
 
 const timestamp = { type: 'string', format: 'date-time' };
 
@@ -62,14 +72,21 @@ const backupSchema = {
   type: 'object',
   required: ['version', 'areas', 'tasks', 'links'],
   properties: {
-    version: { type: 'integer', enum: [1, 2] },
+    version: { type: 'integer', enum: [1, 2, 3] },
+    wallets: list({ id, ...canvasSchema.properties }),
+    transactions: list({ wallet_id: id, amount_cents: amount, date, note, created_at: timestamp }),
     canvases: list({ id, ...canvasSchema.properties }),
     areas: list({ id, ...areaProperties }),
     tasks: { ...tasksList, items: { ...tasksList.items, properties: { ...tasksList.items.properties, canvas_id: id } } },
     links: list({ source_id: id, target_id: id, source_handle: handle, target_handle: handle }),
   },
-  if: { properties: { version: { const: 2 } } },
-  then: { required: ['canvases'], properties: { tasks: { type: 'array', items: { type: 'object', required: ['canvas_id'] } } } },
+  allOf: [
+    {
+      if: { properties: { version: { enum: [2, 3] } } },
+      then: { required: ['canvases'], properties: { tasks: { type: 'array', items: { type: 'object', required: ['canvas_id'] } } } },
+    },
+    { if: { properties: { version: { const: 3 } } }, then: { required: ['wallets', 'transactions'] } },
+  ],
 };
 
 export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: string }) {
@@ -109,7 +126,7 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
     return one(table, Number(result.lastInsertRowid));
   }
 
-  function update(table: 'tasks' | 'areas' | 'canvases', rowId: number, values: Row) {
+  function update(table: 'tasks' | 'areas' | 'canvases' | 'wallets', rowId: number, values: Row) {
     const keys = Object.keys(values);
     if (keys.length) {
       db.prepare(`UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(',')} WHERE id = ?`)
@@ -142,13 +159,49 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
   app.get('/api/export', async (_request, reply) => {
     const day = new Date().toISOString().slice(0, 10);
     reply.header('Content-Disposition', `attachment; filename="planner-${day}.json"`);
-    return { version: 2, exported_at: new Date().toISOString(), ...snapshot() };
+    return { version: 3, exported_at: new Date().toISOString(), ...snapshot(), ...walletData(db) };
   });
 
   app.post<{ Body: Backup }>(
     '/api/import',
     { bodyLimit: 20 * 1024 * 1024, schema: { body: backupSchema } },
     async (request) => transaction(() => ({ ...importBackup(db, request.body), snapshot: snapshot() })),
+  );
+
+  // Expenses
+  app.get('/api/expenses', async () => walletData(db));
+
+  app.post<{ Body: Row }>('/api/wallets', { schema: { body: canvasSchema } }, async (request, reply) => {
+    reply.code(201);
+    return insert('wallets', request.body);
+  });
+
+  app.patch<{ Params: { id: number }; Body: Row }>(
+    '/api/wallets/:id',
+    { schema: { params: idParams, body: canvasSchema } },
+    async (request, reply) => {
+      if (!one('wallets', request.params.id)) return reply.code(404).send(notFound);
+      return update('wallets', request.params.id, request.body);
+    },
+  );
+
+  app.post<{ Body: Row }>(
+    '/api/transactions',
+    {
+      schema: {
+        body: {
+          type: 'object',
+          additionalProperties: false,
+          required: ['wallet_id', 'amount_cents', 'date'],
+          properties: { wallet_id: id, amount_cents: amount, date, note },
+        },
+      },
+    },
+    async (request, reply) => {
+      if (!one('wallets', Number(request.body.wallet_id))) return reply.code(404).send(notFound);
+      reply.code(201);
+      return insert('transactions', { ...request.body, created_at: new Date().toISOString() });
+    },
   );
 
   // Canvases
@@ -289,7 +342,7 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
     },
   );
 
-  for (const table of ['tasks', 'areas', 'links'] as const) {
+  for (const table of ['tasks', 'areas', 'links', 'wallets', 'transactions'] as const) {
     app.delete<{ Params: { id: number } }>(
       `/api/${table}/:id`,
       { schema: { params: idParams } },
@@ -300,7 +353,11 @@ export function buildApp({ dbPath, staticDir }: { dbPath: string; staticDir?: st
     );
   }
 
-  if (staticDir && existsSync(staticDir)) app.register(fastifyStatic, { root: staticDir });
+  if (staticDir && existsSync(staticDir)) {
+    app.register(fastifyStatic, { root: staticDir });
+    // Pages of the web interface other than "/" are served by the same HTML file.
+    app.get('/expenses', (_request, reply) => reply.sendFile('index.html'));
+  }
 
   return app;
 }
