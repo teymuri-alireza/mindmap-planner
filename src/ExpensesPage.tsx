@@ -90,7 +90,7 @@ export function ExpensesPage() {
   return (
     <div className="expenses">
       <header className="topbar">
-        <a href="/">← Back to planner</a>
+        <a href="/" className="button">← Back to planner</a>
         <h1>Expenses</h1>
       </header>
       {error && (
